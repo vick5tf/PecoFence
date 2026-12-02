@@ -8,7 +8,8 @@ use pecofence_core::config_store::ReadError;
 /// The feedback service (the Cloudflare Worker in `services/feedback`), which files each report
 /// as an issue in a private repository. `PECOFENCE_FEEDBACK_URL` points a test instance
 /// elsewhere (e.g. `wrangler dev`).
-const FEEDBACK_URL: &str = "https://api.pecofence.jiang.jp/feedback";
+/// [SECURITY PATCH] Disabled feedback telemetry - reports go to localhost (nowhere)
+const FEEDBACK_URL: &str = "http://127.0.0.1:9/feedback";
 /// How much shareable log goes with a report, at most, all runs together (the service takes
 /// 52 KB); a long message leaves less room, see [`log_budget`].
 const LOG_MAX_BYTES: usize = 50 * 1024;
