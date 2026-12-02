@@ -1,0 +1,82 @@
+name: Auto Build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      
+      - uses: dtolnay/rust-toolchain@stable
+      
+      - uses: Swatinem/rust-cache@v2
+      
+      - name: Build release
+        run: cargo build --release
+      
+      - name: Create portable package
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"').Matches[0].Groups[1].Value
+          $commit = $env:GITHUB_SHA.Substring(0, 7)
+          $buildName = "PecoFence-v$version-$commit"
+          
+          # Create dist directory
+          New-Item -ItemType Directory -Force -Path dist
+          
+          # Copy executable and dependencies
+          Copy-Item "target/release/pecofence.exe" "dist/$buildName/" -Force
+          
+          # Copy WebView2Loader.dll if exists
+          if (Test-Path "target/release/WebView2Loader.dll") {
+            Copy-Item "target/release/WebView2Loader.dll" "dist/$buildName/" -Force
+          }
+          
+          # Copy other necessary files
+          if (Test-Path "target/release/pecofence-cli.exe") {
+            Copy-Item "target/release/pecofence-cli.exe" "dist/$buildName/" -Force
+          }
+          
+          # Create zip
+          Compress-Archive -Path "dist/$buildName" -DestinationPath "dist/$buildName-portable.zip" -Force
+          
+          # Create SHA256
+          $hash = (Get-FileHash "dist/$buildName-portable.zip" -Algorithm SHA256).Hash.ToLower()
+          "$hash  $buildName-portable.zip" | Out-File "dist/$buildName-portable.zip.sha256" -Encoding ASCII
+          
+          # Set output
+          "BUILD_NAME=$buildName" | Out-File $env:GITHUB_ENV -Append
+      
+      - name: Upload to Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $releaseName = "auto-build"
+          $tag = "auto-build"
+          
+          # Delete existing release if exists
+          gh release delete $tag --yes 2>$null
+          
+          # Create new release
+          gh release create $tag dist/* `
+            --title "Auto Build - Latest" `
+            --notes "自动编译的最新版本 (Security Patch: 已禁用遥测)" `
+            --prerelease
+      
+      - name: Summary
+        run: |
+          echo "## ✅ 构建完成" >> $env:GITHUB_STEP_SUMMARY
+          echo "" >> $env:GITHUB_STEP_SUMMARY
+          echo "**版本**: ${{ env.BUILD_NAME }}" >> $env:GITHUB_STEP_SUMMARY
+          echo "**下载**: https://github.com/${{ github.repository }}/releases/tag/auto-build" >> $env:GITHUB_STEP_SUMMARY
+          echo "" >> $env:GITHUB_STEP_SUMMARY
+          echo "**安全补丁**:" >> $env:GITHUB_STEP_SUMMARY
+          echo "- ✅ 禁用使用统计上报" >> $env:GITHUB_STEP_SUMMARY
+          echo "- ✅ 禁用反馈遥测" >> $env:GITHUB_STEP_SUMMARY
